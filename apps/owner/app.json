@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "ParkQR",
+    "slug": "parkqr",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "parkqr",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "cn.parkqr.owner"
+    },
+    "android": {
+      "package": "cn.parkqr.owner",
+      "googleServicesFile": "./google-services.json",
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "ParkQR 用你的位置记录停车点，方便取车时找到车辆。"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ParkQR 读取照片，用于记录停车位置。",
+          "cameraPermission": "ParkQR 使用相机拍摄停车位置照片。"
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#FFC400",
+          "defaultChannel": "parkqr-alerts"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "96a7c6d5-38f5-4235-a7ce-ecfe820720bd"
+      }
+    },
+    "owner": "feiesos"
+  }
+}

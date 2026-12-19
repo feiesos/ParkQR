@@ -1,0 +1,19 @@
+{
+  "name": "parkqr",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.5.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev:server": "bash scripts/dev-server.sh",
+    "dev:visitor": "pnpm --filter @parkqr/visitor dev",
+    "dev:owner": "pnpm --filter @parkqr/owner start",
+    "build": "pnpm --filter @parkqr/visitor build",
+    "typecheck": "pnpm -r typecheck",
+    "test:server": "cd server && go test ./...",
+    "smoke": "python3 scripts/smoke.py",
+    "generate:api": "pnpm --filter @parkqr/api generate"
+  }
+}

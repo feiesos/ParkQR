@@ -1,0 +1,57 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+web-build/
+*.tsbuildinfo
+coverage/
+coverage.out
+*.log
+*.apk
+*.aab
+*.ipa
+
+# Expo
+.expo/
+.expo-shared/
+
+# Server runtime data (SQLite, WAL, backups)
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment & secrets (keep .env.example as template)
+.env
+.env.*
+!.env.example
+google-services.json
+GoogleService-Info.plist
+*.keystore
+*.jks
+*.p12
+*.p8
+*.mobileprovision
+*.pem
+*.key
+
+# Local binaries & backups
+server/parkqr
+server/parkqr.exe
+*.bak
+
+# Editor / OS junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*~
+.idea/
+.vscode/

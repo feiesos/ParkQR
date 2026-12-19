@@ -1,0 +1,1630 @@
+openapi: 3.1.0
+info:
+  title: ParkQR API
+  version: 0.5.0
+  description: |
+    ParkQR M4：呼叫 + 停车记录 + 计费提醒。车主端使用 `/api/v1`（Bearer 设备令牌），
+    路人端使用 `/api/public/v1`（短码 + 请求令牌）。
+
+    所有时间字段均为 Unix 秒（UTC）。路人端只有在车主授权、请求仍未回应
+    且达到等待时间时，才会返回预留电话。位置共享是请求内的临时数据，
+    默认 15 分钟过期，关闭请求后立即失效。计费规则保存在手机上，服务端只
+    同步会话创建时的规则快照，不参与金额计算。车主端通过
+    `PUT/DELETE /api/v1/me/push-token` 注册或移除 Expo 推送令牌，
+    呼叫通知由服务端通过 Expo Push 发送。
+servers:
+  - url: /
+tags:
+  - name: identity
+  - name: vehicle
+  - name: contact
+  - name: parking
+  - name: system
+  - name: public
+paths:
+  /api/v1/devices:
+    post:
+      tags: [identity]
+      summary: 静默创建设备账号
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDeviceRequest'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateDeviceResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /api/v1/me:
+    get:
+      tags: [identity]
+      summary: 当前账号信息
+      security:
+        - deviceToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [identity]
+      summary: 修改昵称
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMeRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/me/push-token:
+    put:
+      tags: [identity]
+      summary: 注册或更新当前设备的 Expo 推送令牌
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterPushTokenRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushTokenStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [identity]
+      summary: 移除当前设备的 Expo 推送令牌
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeletePushTokenRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushTokenStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/vehicles:
+    get:
+      tags: [vehicle]
+      summary: 我的车辆
+      security:
+        - deviceToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [vehicle]
+      summary: 新增车辆并生成短码
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVehicleRequest'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/vehicles/{vehicleId}:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+    get:
+      tags: [vehicle]
+      summary: 车辆详情（含短码）
+      security:
+        - deviceToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [vehicle]
+      summary: 修改车辆信息（owner）
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateVehicleRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/vehicles/{vehicleId}/phone-fallback:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+    put:
+      tags: [vehicle]
+      summary: 设置电话兜底（owner，默认关闭）
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhoneFallbackRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/vehicles/{vehicleId}/qrcodes:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+    get:
+      tags: [vehicle]
+      summary: 车辆短码列表
+      security:
+        - deviceToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QRCodeList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [vehicle]
+      summary: 新增一个短码
+      security:
+        - deviceToken: []
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QRCode'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/vehicles/{vehicleId}/qrcodes/rotate:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+    post:
+      tags: [vehicle]
+      summary: 停用旧短码并生成新短码（owner）
+      security:
+        - deviceToken: []
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QRCode'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/vehicles/{vehicleId}/qrcodes/{code}:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+      - $ref: '#/components/parameters/Code'
+    patch:
+      tags: [vehicle]
+      summary: 启用或停用短码（owner）
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateQRCodeRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QRCode'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/requests:
+    get:
+      tags: [contact]
+      summary: 车主收到的挪车请求
+      security:
+        - deviceToken: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, replied, closed]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerRequestList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/requests/{requestId}:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      tags: [contact]
+      summary: 挪车请求详情
+      security:
+        - deviceToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/requests/{requestId}/reply:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [contact]
+      summary: 车主回应（可多次追加消息）
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplyRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/requests/{requestId}/close:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [contact]
+      summary: 关闭请求
+      security:
+        - deviceToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/requests/{requestId}/location:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [contact]
+      summary: 车主在请求中共享自己的位置
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationShareRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      tags: [contact]
+      summary: 车主停止共享位置
+      security:
+        - deviceToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/requests/{requestId}/location-request:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [contact]
+      summary: 车主请求路人分享位置
+      security:
+        - deviceToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/parking/sessions:
+    get:
+      tags: [parking]
+      summary: 停车记录列表（自己可见的车辆）
+      security:
+        - deviceToken: []
+      parameters:
+        - name: vehicle_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [active, ended]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParkingSessionList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [parking]
+      summary: 创建或同步停车记录（客户端生成 ID，幂等）
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateParkingSessionRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParkingSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/parking/sessions/{sessionId}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [parking]
+      summary: 停车记录详情
+      security:
+        - deviceToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParkingSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [parking]
+      summary: 修改楼层、位置或结束停车（幂等）
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateParkingSessionRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParkingSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/parking/sessions/{sessionId}/photos:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [parking]
+      summary: 上传停车照片（自动去 EXIF，存 JPEG）
+      security:
+        - deviceToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photo]
+              properties:
+                photo:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParkingPhoto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/parking/photos/{photoId}:
+    parameters:
+      - $ref: '#/components/parameters/PhotoId'
+    get:
+      tags: [parking]
+      summary: 读取停车照片
+      security:
+        - deviceToken: []
+      responses:
+        '200':
+          description: 图片
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [parking]
+      summary: 删除停车照片
+      security:
+        - deviceToken: []
+      responses:
+        '204':
+          description: 已删除
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/backups:
+    get:
+      tags: [system]
+      summary: 数据库自动备份状态
+      security:
+        - deviceToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [system]
+      summary: 立即创建一份数据库备份
+      security:
+        - deviceToken: []
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupInfo'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/Internal'
+  /api/v1/notifications:
+    get:
+      tags: [contact]
+      summary: 最近的通知发送记录（调试用）
+      security:
+        - deviceToken: []
+      parameters:
+        - name: request_id
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/public/v1/codes/{code}:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+    get:
+      tags: [public]
+      summary: 按短码获取呼叫页所需的最少车辆信息
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicCodeInfo'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/public/v1/codes/{code}/requests:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+    post:
+      tags: [public]
+      summary: 创建挪车请求
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRequestRequest'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateRequestResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/public/v1/requests/{requestId}:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/RequestToken'
+    get:
+      tags: [public]
+      summary: 路人查看请求状态
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/public/v1/requests/{requestId}/events:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/RequestToken'
+    get:
+      tags: [public]
+      summary: 请求状态 SSE（事件名 status）
+      responses:
+        '200':
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/public/v1/requests/{requestId}/nudge:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/RequestToken'
+    post:
+      tags: [public]
+      summary: 路人主动催促（有冷却和次数上限）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NudgeResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/public/v1/requests/{requestId}/location:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/RequestToken'
+    post:
+      tags: [public]
+      summary: 路人共享自己的位置
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationShareRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      tags: [public]
+      summary: 路人停止共享位置
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/public/v1/requests/{requestId}/location-request:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/RequestToken'
+    post:
+      tags: [public]
+      summary: 路人请求车主分享位置
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+components:
+  securitySchemes:
+    deviceToken:
+      type: http
+      scheme: bearer
+      description: 首次 POST /api/v1/devices 返回的长期设备令牌
+  parameters:
+    VehicleId:
+      name: vehicleId
+      in: path
+      required: true
+      schema:
+        type: string
+    RequestId:
+      name: requestId
+      in: path
+      required: true
+      schema:
+        type: string
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        type: string
+    PhotoId:
+      name: photoId
+      in: path
+      required: true
+      schema:
+        type: string
+    Code:
+      name: code
+      in: path
+      required: true
+      schema:
+        type: string
+      description: 10 位短码，大小写不敏感
+    RequestToken:
+      name: token
+      in: query
+      required: true
+      schema:
+        type: string
+      description: 创建请求时返回的访客令牌
+  responses:
+    BadRequest:
+      description: 参数错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: 未认证
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: 无权限
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: 不存在
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: 状态冲突
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: 触发限流
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Internal:
+      description: 服务端错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    User:
+      type: object
+      required: [id, nickname, created_at]
+      properties:
+        id:
+          type: string
+        nickname:
+          type: string
+        created_at:
+          type: integer
+          format: int64
+          description: Unix 秒
+    CreateDeviceRequest:
+      type: object
+      properties:
+        device_name:
+          type: string
+          maxLength: 60
+    CreateDeviceResponse:
+      type: object
+      required: [token, recovery_code, user]
+      properties:
+        token:
+          type: string
+          description: 设备令牌，只返回一次
+        recovery_code:
+          type: string
+          description: 恢复码，只返回一次
+        user:
+          $ref: '#/components/schemas/User'
+    UpdateMeRequest:
+      type: object
+      properties:
+        nickname:
+          type: string
+          maxLength: 40
+    RegisterPushTokenRequest:
+      type: object
+      required: [token, platform]
+      properties:
+        token:
+          type: string
+          maxLength: 255
+          description: expo-notifications 获取的 ExpoPushToken
+        platform:
+          type: string
+          enum: [android, ios]
+    DeletePushTokenRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          maxLength: 255
+    PushTokenStatus:
+      type: object
+      required: [registered, platform]
+      properties:
+        registered:
+          type: boolean
+        platform:
+          type: string
+          description: 已注册的平台；注销后为空字符串
+    Vehicle:
+      type: object
+      required:
+        - id
+        - plate
+        - masked_plate
+        - leave_message
+        - call_enabled
+        - phone_fallback_enabled
+        - phone_masked
+        - phone_fallback_wait_seconds
+        - role
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+        plate:
+          type: string
+        masked_plate:
+          type: string
+          description: 路人可见的部分车牌
+        leave_message:
+          type: string
+        call_enabled:
+          type: boolean
+        phone_fallback_enabled:
+          type: boolean
+        phone_masked:
+          type: string
+          description: 预留电话掩码，未设置时为空
+        phone_fallback_wait_seconds:
+          type: integer
+        role:
+          type: string
+          enum: [owner, member]
+        created_at:
+          type: integer
+          format: int64
+        updated_at:
+          type: integer
+          format: int64
+    VehicleDetail:
+      type: object
+      required: [vehicle, qrcodes]
+      properties:
+        vehicle:
+          $ref: '#/components/schemas/Vehicle'
+        qrcodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/QRCode'
+    VehicleList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Vehicle'
+    CreateVehicleRequest:
+      type: object
+      required: [plate]
+      properties:
+        plate:
+          type: string
+          maxLength: 20
+        leave_message:
+          type: string
+          maxLength: 120
+    UpdateVehicleRequest:
+      type: object
+      properties:
+        plate:
+          type: string
+          maxLength: 20
+        leave_message:
+          type: string
+          maxLength: 120
+        call_enabled:
+          type: boolean
+    PhoneFallbackRequest:
+      type: object
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+        phone:
+          type: string
+          maxLength: 30
+          description: 启用时必填；仅存储加密后的值
+        wait_seconds:
+          type: integer
+          minimum: 60
+          maximum: 86400
+    QRCode:
+      type: object
+      required: [code, url, status, created_at]
+      properties:
+        code:
+          type: string
+        url:
+          type: string
+        status:
+          type: string
+          enum: [active, disabled]
+        created_at:
+          type: integer
+          format: int64
+    QRCodeList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/QRCode'
+    UpdateQRCodeRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [active, disabled]
+    PublicVehicle:
+      type: object
+      required: [masked_plate, leave_message, reasons]
+      properties:
+        masked_plate:
+          type: string
+        leave_message:
+          type: string
+        reasons:
+          type: array
+          items:
+            type: string
+    PublicCodeInfo:
+      allOf:
+        - $ref: '#/components/schemas/PublicVehicle'
+        - type: object
+          required: [code]
+          properties:
+            code:
+              type: string
+    CreateRequestRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 40
+        message:
+          type: string
+          maxLength: 200
+    CreateRequestResponse:
+      type: object
+      required: [request_id, token, status, created_at, vehicle]
+      properties:
+        request_id:
+          type: string
+        token:
+          type: string
+        status:
+          type: string
+          enum: [pending, replied, closed]
+        created_at:
+          type: integer
+          format: int64
+        vehicle:
+          $ref: '#/components/schemas/PublicVehicle'
+    Message:
+      type: object
+      required: [id, sender, content, created_at]
+      properties:
+        id:
+          type: string
+        sender:
+          type: string
+          enum: [visitor, owner, system]
+        content:
+          type: string
+        created_at:
+          type: integer
+          format: int64
+    PublicRequest:
+      type: object
+      required:
+        - id
+        - status
+        - reason
+        - message
+        - created_at
+        - server_time
+        - waiting_seconds
+        - can_nudge
+        - nudge_cooldown_seconds
+        - nudge_count
+        - messages
+        - masked_plate
+        - locations
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [pending, replied, closed]
+        reason:
+          type: string
+        message:
+          type: string
+        created_at:
+          type: integer
+          format: int64
+        server_time:
+          type: integer
+          format: int64
+        waiting_seconds:
+          type: integer
+          format: int64
+        can_nudge:
+          type: boolean
+        nudge_cooldown_seconds:
+          type: integer
+          format: int64
+          description: 还需等待多少秒才能再次催促，0 表示可以催促
+        nudge_count:
+          type: integer
+        phone:
+          type: string
+          description: 仅在达到电话兜底条件时返回
+        phone_reveal_at:
+          type: integer
+          format: int64
+          description: 电话兜底可用的时间点
+        masked_plate:
+          type: string
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+        locations:
+          type: array
+          description: 请求内仍然有效的位置共享
+          items:
+            $ref: '#/components/schemas/LocationShare'
+        visitor_requested_at:
+          type: integer
+          format: int64
+          description: 路人请求车主共享位置的时间
+        owner_requested_at:
+          type: integer
+          format: int64
+          description: 车主请求路人共享位置的时间
+    NudgeResponse:
+      type: object
+      required: [request_id, nudge_count]
+      properties:
+        request_id:
+          type: string
+        nudge_count:
+          type: integer
+        next_nudge_at:
+          type: integer
+          format: int64
+    OwnerRequest:
+      type: object
+      required:
+        - id
+        - vehicle_id
+        - plate
+        - masked_plate
+        - reason
+        - message
+        - status
+        - nudge_count
+        - created_at
+        - updated_at
+        - messages
+        - locations
+      properties:
+        id:
+          type: string
+        vehicle_id:
+          type: string
+        plate:
+          type: string
+        masked_plate:
+          type: string
+        reason:
+          type: string
+        message:
+          type: string
+        status:
+          type: string
+          enum: [pending, replied, closed]
+        nudge_count:
+          type: integer
+        created_at:
+          type: integer
+          format: int64
+        updated_at:
+          type: integer
+          format: int64
+        replied_at:
+          type: integer
+          format: int64
+        closed_at:
+          type: integer
+          format: int64
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+        locations:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocationShare'
+        visitor_requested_at:
+          type: integer
+          format: int64
+          description: 路人请求车主共享位置的时间
+        owner_requested_at:
+          type: integer
+          format: int64
+          description: 车主请求路人共享位置的时间
+    OwnerRequestList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OwnerRequest'
+    ReplyRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          maxLength: 300
+    NotificationLogItem:
+      type: object
+      required: [id, request_id, user_id, channel, status, title, body, created_at]
+      properties:
+        id:
+          type: string
+        request_id:
+          type: string
+        user_id:
+          type: string
+        channel:
+          type: string
+        status:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        detail:
+          type: string
+        created_at:
+          type: integer
+          format: int64
+    NotificationList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationLogItem'
+    LocationShare:
+      type: object
+      required: [party, latitude, longitude, note, created_at, updated_at, expires_at]
+      properties:
+        party:
+          type: string
+          enum: [visitor, owner]
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        accuracy:
+          type: number
+          format: double
+          description: 定位精度（米）
+        note:
+          type: string
+        created_at:
+          type: integer
+          format: int64
+        updated_at:
+          type: integer
+          format: int64
+        expires_at:
+          type: integer
+          format: int64
+          description: 过期后双方都不再返回该位置
+    LocationShareRequest:
+      type: object
+      required: [latitude, longitude]
+      properties:
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        accuracy:
+          type: number
+          format: double
+        note:
+          type: string
+          maxLength: 80
+        ttl_seconds:
+          type: integer
+          description: 共享时长，默认 900 秒，范围 60-3600
+    ParkingPhoto:
+      type: object
+      required: [id, session_id, url, created_at]
+      properties:
+        id:
+          type: string
+        session_id:
+          type: string
+        url:
+          type: string
+        created_at:
+          type: integer
+          format: int64
+    ParkingFee:
+      type: object
+      description: 创建停车会话时手机上的计费规则快照，服务端只存储不计算。
+      required: [name, free_minutes, unit_minutes, price_cents]
+      properties:
+        name:
+          type: string
+          maxLength: 60
+        free_minutes:
+          type: integer
+          minimum: 0
+          maximum: 10080
+          description: 免费时长（分钟）
+        unit_minutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+          description: 计费单位（分钟）
+        price_cents:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+          description: 每个计费单位的价格（分）
+        daily_cap_cents:
+          type: integer
+          minimum: 0
+          maximum: 10000000
+          description: 每 24 小时封顶（分），0 或省略表示不封顶
+        note:
+          type: string
+          maxLength: 120
+    ParkingSession:
+      type: object
+      required:
+        - id
+        - vehicle_id
+        - user_id
+        - user_nickname
+        - plate
+        - masked_plate
+        - status
+        - started_at
+        - floor_note
+        - created_at
+        - updated_at
+        - photos
+      properties:
+        id:
+          type: string
+        vehicle_id:
+          type: string
+        user_id:
+          type: string
+        user_nickname:
+          type: string
+        plate:
+          type: string
+        masked_plate:
+          type: string
+        status:
+          type: string
+          enum: [active, ended]
+        started_at:
+          type: integer
+          format: int64
+        ended_at:
+          type: integer
+          format: int64
+        floor_note:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        accuracy:
+          type: number
+          format: double
+        fee:
+          $ref: '#/components/schemas/ParkingFee'
+        created_at:
+          type: integer
+          format: int64
+        updated_at:
+          type: integer
+          format: int64
+        photos:
+          type: array
+          items:
+            $ref: '#/components/schemas/ParkingPhoto'
+    ParkingSessionList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ParkingSession'
+    CreateParkingSessionRequest:
+      type: object
+      required: [id, vehicle_id, started_at]
+      properties:
+        id:
+          type: string
+          description: 客户端生成的停车记录 ID，用于离线幂等同步
+        vehicle_id:
+          type: string
+        started_at:
+          type: integer
+          format: int64
+        ended_at:
+          type: integer
+          format: int64
+        floor_note:
+          type: string
+          maxLength: 120
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        accuracy:
+          type: number
+          format: double
+        fee:
+          $ref: '#/components/schemas/ParkingFee'
+    UpdateParkingSessionRequest:
+      type: object
+      properties:
+        floor_note:
+          type: string
+          maxLength: 120
+        status:
+          type: string
+          enum: [active, ended]
+        started_at:
+          type: integer
+          format: int64
+        ended_at:
+          type: integer
+          format: int64
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        accuracy:
+          type: number
+          format: double
+        fee:
+          $ref: '#/components/schemas/ParkingFee'
+    BackupInfo:
+      type: object
+      required: [name, size_bytes, created_at]
+      properties:
+        name:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+        created_at:
+          type: integer
+          format: int64
+    BackupStatus:
+      type: object
+      required: [enabled, interval_seconds, keep, items]
+      properties:
+        enabled:
+          type: boolean
+          description: 是否开启了自动备份
+        interval_seconds:
+          type: integer
+          format: int64
+          description: 自动备份间隔，0 表示关闭
+        keep:
+          type: integer
+          description: 保留的备份份数
+        latest:
+          $ref: '#/components/schemas/BackupInfo'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BackupInfo'
