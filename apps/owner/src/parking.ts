@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { amapMarkerUrl, coordinateLines } from "@parkqr/geo";
 import * as Location from "expo-location";
 import type { components } from "@parkqr/api";
 import { api, uploadParkingPhoto } from "./api";
@@ -223,6 +224,21 @@ export async function syncPendingSessions(): Promise<void> {
 
 type Coordinates = { latitude: number; longitude: number; accuracy?: number };
 
+/** A fix good enough to save without a strong accuracy warning. */
+const GOOD_ACCURACY_M = 35;
+/** Reject coarse network/approximate fixes (they can be hundreds of metres off). */
+const ACCEPTABLE_ACCURACY_M = 120;
+
+export { coordinateLines };
+
+function fixAccuracy(fix: Coordinates | null): number {
+  return fix?.accuracy ?? Number.POSITIVE_INFINITY;
+}
+
+function isAcceptableFix(fix: Coordinates | null): boolean {
+  return fix != null && (fix.accuracy == null || fix.accuracy <= ACCEPTABLE_ACCURACY_M);
+}
+
 function toCoordinates(position: Location.LocationObject): Coordinates {
   return {
     latitude: position.coords.latitude,
@@ -278,8 +294,9 @@ function watchForFix(ms: number): Promise<Coordinates | null> {
       },
       (position) => {
         const next = toCoordinates(position);
-        if (!best || (next.accuracy ?? 99999) < (best.accuracy ?? 99999)) best = next;
-        if ((next.accuracy ?? 99999) <= 100) finish(next);
+        if (!isAcceptableFix(next)) return;
+        if (!best || fixAccuracy(next) < fixAccuracy(best)) best = next;
+        if ((next.accuracy ?? 0) <= GOOD_ACCURACY_M) finish(next);
       },
       () => finish(best),
     )
@@ -343,37 +360,43 @@ export async function currentLocation(): Promise<Coordinates> {
       12000,
       "定位超时",
     );
-    return toCoordinates(position);
+    const coords = toCoordinates(position);
+    if (isAcceptableFix(coords)) return coords;
+    console.warn("[location] single fix ignored (low accuracy)", coords.accuracy);
   } catch (err) {
     // Keep the native reason in the JS log; the UI gets friendly text.
     console.warn("[location] single fix failed", err);
   }
 
-  const watched = await watchForFix(7000);
+  const watched = await watchForFix(8000);
   if (watched) return watched;
 
   // A recent cached fix is better than nothing when the user just got out of
-  // the car; older fixes could point somewhere else entirely.
+  // the car, but reject stale or coarse fixes that would point to a different
+  // block. Underground garages often only have a network fix hundreds of
+  // metres away, so it is better to ask the user to retry than to save it.
   try {
     const last = await Location.getLastKnownPositionAsync({
-      maxAge: 120_000,
-      requiredAccuracy: 1000,
+      maxAge: 60_000,
+      requiredAccuracy: ACCEPTABLE_ACCURACY_M,
     });
-    if (last) return toCoordinates(last);
+    const coords = last ? toCoordinates(last) : null;
+    if (coords && isAcceptableFix(coords)) return coords;
   } catch (err) {
     console.warn("[location] last known fix failed", err);
   }
 
   throw new Error(
-    `暂时定位不到。${await providerHint()}地下车库信号弱时可以先保存楼层备注和照片，回到地面后再点「更新位置」`,
+    `暂时定位不到足够准确的位置。${await providerHint()}地下车库信号弱时可以先保存楼层备注和照片，回到地面后再点「更新位置」`,
   );
 }
 
 /** Opens the platform map at a WGS84 coordinate. */
 export function mapUrl(latitude: number, longitude: number): string {
-  return `geo:${latitude},${longitude}?q=${latitude},${longitude}(ParkQR%20停车位置)`;
+  const label = encodeURIComponent("ParkQR 停车位置");
+  return `geo:${latitude},${longitude}?q=${latitude},${longitude}(${label})`;
 }
 
 export function amapUrl(latitude: number, longitude: number): string {
-  return `https://uri.amap.com/marker?position=${longitude},${latitude}&name=ParkQR停车位置&callnative=1`;
+  return amapMarkerUrl(latitude, longitude, "ParkQR停车位置");
 }

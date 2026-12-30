@@ -7,6 +7,7 @@ import { formatDuration } from "../format";
 import { calculateFee, describeRule, formatMoney, getDefaultFeeRule, ruleToSnapshot } from "../fees";
 import {
   amapUrl,
+  coordinateLines,
   currentLocation,
   getActiveLocal,
   getLocalSession,
@@ -396,12 +397,26 @@ export function ParkScreen() {
             )}
 
             {session.latitude != null && session.longitude != null ? (
-              <Text style={styles.caption}>
-                {session.latitude.toFixed(5)}, {session.longitude.toFixed(5)}
-                {session.accuracy != null
-                  ? ` · 精度约 ${Math.round(session.accuracy)} 米`
-                  : ""}
-              </Text>
+              <>
+                <Text style={styles.caption}>
+                  {
+                    coordinateLines(
+                      session.latitude,
+                      session.longitude,
+                      session.accuracy,
+                    )[0]
+                  }
+                </Text>
+                <Text style={styles.caption}>
+                  {
+                    coordinateLines(
+                      session.latitude,
+                      session.longitude,
+                      session.accuracy,
+                    )[1]
+                  }
+                </Text>
+              </>
             ) : null}
 
             <View style={styles.row}>

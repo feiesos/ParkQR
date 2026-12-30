@@ -6,6 +6,7 @@ import { formatDateTime, formatDuration } from "../format";
 import { calculateFee, describeRule, formatMoney } from "../fees";
 import {
   amapUrl,
+  coordinateLines,
   listLocalSessions,
   type LocalSession,
   mapUrl,
@@ -215,8 +216,10 @@ function RecordDetail({
         {item.latitude != null && item.longitude != null ? (
           <>
             <Text style={styles.caption}>
-              {item.latitude.toFixed(5)}, {item.longitude.toFixed(5)}
-              {item.accuracy != null ? ` · 精度约 ${Math.round(item.accuracy)} 米` : ""}
+              {coordinateLines(item.latitude, item.longitude, item.accuracy)[0]}
+            </Text>
+            <Text style={styles.caption}>
+              {coordinateLines(item.latitude, item.longitude, item.accuracy)[1]}
             </Text>
             <Text
               style={styles.link}

@@ -10,7 +10,7 @@ import {
 import type { components } from "@parkqr/api";
 import { api, errorMessage } from "../api";
 import { relativeTime } from "../format";
-import { amapUrl, currentLocation, mapUrl } from "../parking";
+import { amapUrl, coordinateLines, currentLocation, mapUrl } from "../parking";
 import { useTheme } from "../theme";
 import {
   Block,
@@ -393,8 +393,11 @@ function RequestDetail({
             <Block style={{ padding: 16 }}>
               <Text style={styles.body}>你共享的位置</Text>
               <Text style={styles.caption}>
-                {ownerShare.latitude.toFixed(5)}, {ownerShare.longitude.toFixed(5)} ·{" "}
-                {relativeTime(ownerShare.updated_at)}
+                {coordinateLines(ownerShare.latitude, ownerShare.longitude, ownerShare.accuracy)[0]}{" "}
+                · {relativeTime(ownerShare.updated_at)}
+              </Text>
+              <Text style={styles.caption}>
+                {coordinateLines(ownerShare.latitude, ownerShare.longitude, ownerShare.accuracy)[1]}
               </Text>
               <Text style={styles.link} onPress={() => openCoords(ownerShare)}>
                 在地图中查看
@@ -422,8 +425,11 @@ function RequestDetail({
             <Block style={{ padding: 16 }}>
               <Text style={styles.body}>路人共享的位置</Text>
               <Text style={styles.caption}>
-                {visitorShare.latitude.toFixed(5)}, {visitorShare.longitude.toFixed(5)} ·{" "}
-                {relativeTime(visitorShare.updated_at)}
+                {coordinateLines(visitorShare.latitude, visitorShare.longitude, visitorShare.accuracy)[0]}{" "}
+                · {relativeTime(visitorShare.updated_at)}
+              </Text>
+              <Text style={styles.caption}>
+                {coordinateLines(visitorShare.latitude, visitorShare.longitude, visitorShare.accuracy)[1]}
               </Text>
               {visitorShare.note ? (
                 <Text style={styles.caption}>“{visitorShare.note}”</Text>

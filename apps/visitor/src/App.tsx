@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { components } from "@parkqr/api";
+import { amapMarkerUrl, coordinateLines } from "@parkqr/geo";
 import {
   api,
   apiBaseUrl,
@@ -14,7 +15,7 @@ type LocationShare = components["schemas"]["LocationShare"];
 type SavedRequest = { id: string; token: string };
 
 function mapLink(location: LocationShare): string {
-  return `https://uri.amap.com/marker?position=${location.longitude},${location.latitude}&name=ParkQR位置&callnative=1`;
+  return amapMarkerUrl(location.latitude, location.longitude, "ParkQR位置");
 }
 
 function sharedAgo(updatedAt: number): string {
@@ -208,24 +209,95 @@ export function App() {
         reject(new Error("当前浏览器不支持定位"));
         return;
       }
-      navigator.geolocation.getCurrentPosition(
-        (position) =>
-          resolve({
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-            accuracy: position.coords.accuracy,
-          }),
-        (err) => {
-          reject(
-            new Error(
-              err.code === err.PERMISSION_DENIED
-                ? "没有定位权限，请在浏览器设置里允许定位"
-                : "定位失败，请到信号好一点的地方再试",
+
+      // Laptop/desktop browsers frequently answer with a Wi-Fi or network fix
+      // that can be hundreds of metres off even when it claims ~150 m
+      // accuracy. Collect several samples for a few seconds and keep the best
+      // one instead of accepting the first (possibly cached) fix.
+      const GOOD_ACCURACY_M = 35;
+      const ACCEPTABLE_ACCURACY_M = 120;
+      let best: { latitude: number; longitude: number; accuracy?: number } | null = null;
+      let watchId: number | null = null;
+      let finished = false;
+      let overallTimer: ReturnType<typeof setTimeout> | undefined;
+      let settleTimer: ReturnType<typeof setTimeout> | undefined;
+
+      const accuracyOf = (fix: { accuracy?: number }) => fix.accuracy ?? Number.POSITIVE_INFINITY;
+      const isAcceptable = (fix: { accuracy?: number }) =>
+        fix.accuracy == null || fix.accuracy <= ACCEPTABLE_ACCURACY_M;
+
+      const finish = (action: () => void) => {
+        if (finished) return;
+        finished = true;
+        if (overallTimer) clearTimeout(overallTimer);
+        if (settleTimer) clearTimeout(settleTimer);
+        if (watchId != null) navigator.geolocation.clearWatch(watchId);
+        action();
+      };
+
+      const finishWithBest = () => {
+        if (best && isAcceptable(best)) {
+          finish(() => resolve(best!));
+          return;
+        }
+        if (best) {
+          finish(() =>
+            reject(
+              new Error(
+                `定位精度不足（约 ${Math.round(best!.accuracy ?? 0)} 米），可能是 Wi‑Fi 或电脑定位。请到窗边或室外，或改用手机浏览器再试`,
+              ),
             ),
           );
-        },
-        { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
-      );
+          return;
+        }
+        finish(() => reject(new Error("定位失败，请到信号好一点的地方再试")));
+      };
+
+      const consider = (position: GeolocationPosition) => {
+        const fix = {
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracy: position.coords.accuracy,
+        };
+        if (!best || accuracyOf(fix) < accuracyOf(best)) best = fix;
+        if (isAcceptable(fix) && accuracyOf(fix) <= GOOD_ACCURACY_M) {
+          finish(() => resolve(fix));
+          return;
+        }
+        if (!settleTimer) {
+          // Good enough after a short settling window; if the first fix is
+          // still coarse we keep waiting until the overall timeout.
+          settleTimer = setTimeout(() => {
+            if (best && isAcceptable(best)) finishWithBest();
+          }, 4000);
+        }
+      };
+
+      overallTimer = setTimeout(finishWithBest, 12000);
+
+      try {
+        watchId = navigator.geolocation.watchPosition(
+          consider,
+          (err) => {
+            if (err.code === err.PERMISSION_DENIED) {
+              finish(() =>
+                reject(new Error("没有定位权限，请在浏览器设置里允许定位")),
+              );
+              return;
+            }
+            if (err.code === err.POSITION_UNAVAILABLE && !best) {
+              finish(() =>
+                reject(new Error("定位失败，请到信号好一点的地方再试")),
+              );
+              return;
+            }
+            if (err.code === err.TIMEOUT) finishWithBest();
+          },
+          { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 },
+        );
+      } catch {
+        finish(() => reject(new Error("当前浏览器不支持定位")));
+      }
     });
   }
 
@@ -488,7 +560,10 @@ function StatusPanel({
               <div>
                 <span className="bubble-meta">车主的位置</span>
                 <p className="share-coords">
-                  {ownerShare.latitude.toFixed(5)}, {ownerShare.longitude.toFixed(5)}
+                  {coordinateLines(ownerShare.latitude, ownerShare.longitude, ownerShare.accuracy)[0]}
+                </p>
+                <p className="note">
+                  {coordinateLines(ownerShare.latitude, ownerShare.longitude, ownerShare.accuracy)[1]}
                 </p>
                 {ownerShare.note && <p className="note">“{ownerShare.note}”</p>}
                 <p className="note">{sharedAgo(ownerShare.updated_at)}</p>
@@ -524,7 +599,10 @@ function StatusPanel({
               {myShare ? (
                 <>
                   <p className="share-coords">
-                    {myShare.latitude.toFixed(5)}, {myShare.longitude.toFixed(5)}
+                    {coordinateLines(myShare.latitude, myShare.longitude, myShare.accuracy)[0]}
+                  </p>
+                  <p className="note">
+                    {coordinateLines(myShare.latitude, myShare.longitude, myShare.accuracy)[1]}
                   </p>
                   <p className="note">{sharedAgo(myShare.updated_at)}</p>
                 </>
